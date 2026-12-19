@@ -1,0 +1,29 @@
+{% load static %}
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title|default:"Mon espace" }} · SecureTask</title>
+<link rel="stylesheet" href="{% static 'tasks/style.css' %}">
+<script defer src="{% static 'tasks/app.js' %}"></script>
+</head>
+<body class="{% if not user.is_authenticated %}guest{% endif %}">
+<aside>
+<a href="{% url 'home' %}" class="brand"><b>✓</b>SecureTask</a>
+{% if user.is_authenticated %}
+<nav>
+<a href="{% url 'home' %}">▦　Tableau de bord</a>
+<a href="{% url 'create' %}">＋　Nouvelle tâche</a>
+{% if user.is_staff %}<a href="{% url 'admin:index' %}">⚙　Administration</a>{% endif %}
+</nav>
+<footer><strong>{{ user.username }}</strong><br>{% if user.is_staff %}Administration{% else %}Utilisateur{% endif %}
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button>Déconnexion</button></form></footer>
+{% endif %}
+</aside>
+<main>
+{% for message in messages %}<div role="status">{{ message }}<button aria-label="Fermer">×</button></div>{% endfor %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

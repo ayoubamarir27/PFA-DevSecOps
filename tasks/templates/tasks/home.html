@@ -1,0 +1,30 @@
+{% extends "tasks/base.html" %}
+{% block content %}
+<header><div><small>ESPACE PERSONNEL</small><h1>Tableau de bord</h1></div>
+<a class="btn" href="{% url 'create' %}">＋ Nouvelle tâche</a></header>
+<section class="stats" aria-label="Statistiques globales">
+<div>Total des tâches<b>{{ stats.total }}</b></div>
+<div>En cours<b>{{ stats.active }}</b></div>
+<div>Terminées<b>{{ stats.done }}</b></div>
+<div>En retard<b>{{ stats.late }}</b></div>
+</section>
+<section class="panel">
+<h2>Mes tâches ({{ page.paginator.count }})</h2>
+<form class="filters" method="get">{{ filters.as_div }}<button>Filtrer</button><a href="{% url 'home' %}">Réinitialiser</a></form>
+{% if page %}
+<div class="scroll"><table>
+<thead><tr><th>Titre</th><th>Priorité</th><th>Statut</th><th>Échéance</th><th>Actions</th></tr></thead>
+<tbody>{% for task in page %}
+<tr><td><a href="{% url 'detail' task.pk %}">{{ task.title }}</a></td>
+<td class="{{ task.priority }}">{{ task.get_priority_display }}</td>
+<td><span class="badge {{ task.status }}">{{ task.get_status_display }}</span></td>
+<td {% if task.overdue %}class="high"{% endif %}>{{ task.due_date|date:"d/m/Y"|default:"—" }} {% if task.overdue %}· En retard{% endif %}</td>
+<td><a href="{% url 'edit' task.pk %}">Modifier</a></td></tr>
+{% endfor %}</tbody></table></div>
+{% if page.has_other_pages %}<div class="actions">
+{% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">Précédent</a>{% endif %}
+{{ page.number }} / {{ page.paginator.num_pages }}
+{% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Suivant</a>{% endif %}</div>{% endif %}
+{% elif not filters.errors %}<p>{% if stats.total %}Aucune tâche ne correspond aux critères.{% else %}Votre liste est vide. <a href="{% url 'create' %}">Créer ma première tâche</a>{% endif %}</p>{% endif %}
+</section>
+{% endblock %}

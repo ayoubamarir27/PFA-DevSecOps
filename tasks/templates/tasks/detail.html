@@ -1,0 +1,11 @@
+{% extends "tasks/base.html" %}
+{% block content %}
+<section class="panel narrow">
+<a href="{% url 'home' %}">← Mes tâches</a>
+<h1>{{ task.title }}</h1>
+<span class="badge {{ task.status }}">{{ task.get_status_display }}</span>
+<p>Priorité {{ task.get_priority_display|lower }} · Échéance {{ task.due_date|date:"d F Y"|default:"non définie" }}</p>
+<h2>Description</h2>{{ task.description|default:"Aucune description"|linebreaks }}
+<div class="actions"><a class="btn" href="{% url 'edit' task.pk %}">Modifier</a>
+<a class="high" href="{% url 'delete' task.pk %}">Supprimer</a></div></section>
+{% endblock %}
