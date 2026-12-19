@@ -1,0 +1,13 @@
+name: Premier pipeline CI
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Test automatique
+        run: echo "Pipeline CI fonctionne"
