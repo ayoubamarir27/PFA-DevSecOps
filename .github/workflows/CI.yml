@@ -47,6 +47,12 @@ jobs:
           python -m compileall -q securetask tasks
           bandit -r securetask tasks
 
+      - name: Installation pip-audit
+        run: python -m pip install pip-audit==2.10.1
+
+      - name: Analyse SCA - pip-audit
+        run: pip-audit -r requirements.txt
+
       - name: Configuration de la cle secrete
         run: |
           key=$(python -c 'import secrets; print(secrets.token_hex(32))')
