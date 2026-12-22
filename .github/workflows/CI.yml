@@ -15,7 +15,7 @@ jobs:
       DEBUG: "False"
       ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
       DB_ENGINE: sqlite
-
+steps:
       - name: Recuperation du code
         uses: actions/checkout@v6
         with:
