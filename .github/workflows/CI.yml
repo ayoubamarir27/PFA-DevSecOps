@@ -1,13 +1,43 @@
-name: Premier pipeline CI
+name: SecureTask CI
 
 on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
-  verification:
+  tests:
     runs-on: ubuntu-latest
 
+    env:
+      DEBUG: "False"
+      ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
+      DB_ENGINE: sqlite
+
     steps:
-      - name: Test automatique
-        run: echo "Pipeline CI fonctionne"
+      - name: Recuperation du code
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configuration de Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Installation des dependances
+        run: python -m pip install -r requirements.txt
+
+      - name: Configuration de la cle secrete
+        run: |
+          key=$(python -c 'import secrets; print(secrets.token_hex(32))')
+          echo "::add-mask::$key"
+          echo "SECRET_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Verification Django
+        run: python manage.py check
+
+      - name: Tests automatiques
+        run: python manage.py test
