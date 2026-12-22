@@ -15,11 +15,11 @@ from .models import Task
 class LocalServerTests(StaticLiveServerTestCase):
     def test_login_and_assets(self):
         for path in ("/connexion/", "/static/tasks/style.css", "/static/tasks/app.js"):
-            with urlopen(self.live_server_url + path, timeout=5) as response:
+            # URL locale du serveur Django de test, chemins fixes.
+            with urlopen(self.live_server_url + path, timeout=5) as response:  # nosec B310
                 self.assertEqual(response.status, 200)
                 self.assertTrue(response.read())
-
-
+                
 class SecureTaskTests(TestCase):
     @classmethod
     def setUpTestData(cls):

@@ -39,6 +39,14 @@ jobs:
       - name: Installation des dependances
         run: python -m pip install -r requirements.txt
 
+      - name: Installation Bandit
+        run: python -m pip install bandit==1.9.4
+
+      - name: Analyse SAST - Bandit
+        run: |
+          python -m compileall -q securetask tasks
+          bandit -r securetask tasks
+
       - name: Configuration de la cle secrete
         run: |
           key=$(python -c 'import secrets; print(secrets.token_hex(32))')
