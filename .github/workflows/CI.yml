@@ -16,11 +16,19 @@ jobs:
       ALLOWED_HOSTS: "localhost,127.0.0.1,testserver"
       DB_ENGINE: sqlite
 
-    steps:
       - name: Recuperation du code
         uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0 
+
+      - name: Scan des secrets - Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_ENABLE_COMMENTS: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
 
       - name: Configuration de Python
         uses: actions/setup-python@v6
