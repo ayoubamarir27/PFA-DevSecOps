@@ -1,14 +1,21 @@
 name: SecureTask CI
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish_signed:
+        description: "Publier sur GHCR et signer apres tous les controles"
+        type: boolean
+        default: false
   push:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   tests:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
 
     env:
@@ -29,7 +36,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_VERSION: "8.30.1"
           GITLEAKS_ENABLE_COMMENTS: "false"
-          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "true"
 
       - name: Configuration de Python
         uses: actions/setup-python@v6
@@ -45,13 +52,27 @@ jobs:
       - name: Analyse SAST - Bandit
         run: |
           python -m compileall -q securetask tasks
-          bandit -r securetask tasks
+          mkdir -p reports
+          bandit -r securetask tasks -f json -o reports/bandit.json
 
       - name: Installation pip-audit
         run: python -m pip install pip-audit==2.10.1
 
       - name: Analyse SCA - pip-audit
-        run: pip-audit -r requirements.txt
+        run: |
+          mkdir -p reports
+          pip-audit -r requirements.txt -f json -o reports/pip-audit.json
+
+      - name: Archivage Bandit et pip-audit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: securetask-python
+          path: |
+            reports/bandit.json
+            reports/pip-audit.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Configuration de la cle secrete
         run: |
@@ -64,3 +85,189 @@ jobs:
 
       - name: Tests automatiques
         run: python manage.py test
+
+  container:
+    outputs:
+      archive_sha: ${{ steps.archive.outputs.sha }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    env:
+      TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build Linux AMD64
+        id: build
+        run: docker build --platform linux/amd64 -f Dockerfile.final -t securetask:final .
+
+      - name: Django sans privileges
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -e ALLOWED_HOSTS=localhost,testserver -e DEBUG=False -e DB_ENGINE=sqlite securetask:final sh -ec '
+              test "$(id -u)" = 10001
+              SECRET_KEY=$(head -c 48 /dev/urandom | base64)
+              export SECRET_KEY
+              python manage.py check
+              python manage.py test
+            '
+
+      - name: Rapport Trivy complet
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        id: scan
+        run: |
+          mkdir -p reports
+          docker save -o "$RUNNER_TEMP/image.tar" securetask:final
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/image.tar:ro" -v "$PWD/reports:/out" \
+            "$TRIVY" image --input /image.tar --scanners vuln --list-all-pkgs --no-progress \
+            -f json -o /out/trivy.json
+
+      - name: Inventaire CycloneDX
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        run: |
+          docker run --rm -v "$PWD/reports:/out" "$TRIVY" convert \
+            -f cyclonedx -o /out/sbom.cdx.json /out/trivy.json
+          python3 -c 'import json; s=json.load(open("reports/sbom.cdx.json")); assert s["bomFormat"]=="CycloneDX" and s["components"]'
+
+      - name: Quality Gate
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        run: |
+          python3 -m unittest test_quality_gate
+          python3 quality_gate.py reports/trivy.json | tee reports/gate.txt
+        shell: bash
+
+      - name: Archivage des rapports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: securetask-security
+          path: |
+            reports/trivy.json
+            reports/sbom.cdx.json
+            reports/gate.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Tests du seuil ZAP
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest -v test_zap_gate
+
+      - name: ZAP Baseline sur SQLite isole
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose -f compose.zap.yml pull zap
+          uid=$(docker compose -f compose.zap.yml run --rm --no-deps zap id -u)
+          mkdir -p reports
+          sudo install -d -o "$uid" -m 755 reports/zap
+          test ! -e reports/zap/baseline.json
+          test ! -e reports/zap/baseline.html
+          docker compose -f compose.zap.yml up -d --wait --wait-timeout 80 staging
+          status=0
+          docker compose -f compose.zap.yml run --rm --no-deps zap || status=$?
+          echo "$status" > reports/zap-exit.txt
+          python3 zap_gate.py reports/zap/baseline.json --exit-code "$status" | tee reports/zap-gate.txt
+          test -s reports/zap/baseline.html
+
+      - name: Arret du staging ZAP
+        if: always()
+        run: docker compose -f compose.zap.yml down
+
+      - name: Archivage ZAP
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: securetask-zap
+          path: |
+            reports/zap/baseline.html
+            reports/zap/baseline.json
+            reports/zap-exit.txt
+            reports/zap-gate.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Empreinte de l'archive testee
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_signed && github.ref == 'refs/heads/main'
+        id: archive
+        run: |
+          hash=$(sha256sum "$RUNNER_TEMP/image.tar" | cut -d ' ' -f1)
+          echo "sha=$hash" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.archive.outcome == 'success'
+        with:
+          name: tested-image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    needs: [tests, container]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_signed && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+      id-token: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-image
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Publication GHCR et signature OIDC
+        id: publish
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ needs.container.outputs.archive_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{64}$ ]]
+          echo "$EXPECTED_SHA  image.tar" | sha256sum --check -
+          docker load -i image.tar
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          tag="$repo:sha-$GITHUB_SHA"
+          docker tag securetask:final "$tag"
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          docker push "$tag" | tee push.log
+          digest=$(awk '/digest: sha256:/ {print $3}' push.log)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="$repo@$digest"
+          cosign sign --yes "$image"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.7
+      - name: Verification du digest, du workflow et de l'emetteur
+        shell: bash
+        env:
+          IMAGE: ${{ needs.sign.outputs.image }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "${IMAGE%@*}" == "ghcr.io/${GITHUB_REPOSITORY,,}" ]]
+          [[ "${IMAGE##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset GH_TOKEN
+          cosign verify "$IMAGE" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/CI.yml@refs/heads/main" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          echo "Image vérifiée $IMAGE" >> "$GITHUB_STEP_SUMMARY"

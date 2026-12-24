@@ -1,0 +1,42 @@
+name: securetask-zap
+services:
+  staging:
+    image: securetask:final
+    pull_policy: never
+    environment:
+      SECURETASK_STAGING: '1'
+      HOME: /run/securetask
+      TMPDIR: /run/securetask
+      DB_ENGINE: sqlite
+      DEBUG: "False"
+      ALLOWED_HOSTS: staging
+    command:
+      - sh
+      - -ec
+      - |
+        SECRET_KEY=$$(head -c 48 /dev/urandom | base64)
+        export SECRET_KEY
+        python manage.py collectstatic --noinput --verbosity 0
+        python manage.py migrate --noinput
+        exec gunicorn --bind=0.0.0.0:8000 --workers=2 --timeout=30 --graceful-timeout=20 --worker-tmp-dir=/run/securetask securetask.wsgi:application
+    read_only: true
+    stop_grace_period: 25s
+    tmpfs:
+      - /run/securetask:uid=10001,gid=10001,mode=0700
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://staging:8000/connexion/', timeout=3)"]
+      interval: 3s
+      retries: 20
+  zap:
+    image: ghcr.io/zaproxy/zaproxy@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    depends_on:
+      staging:
+        condition: service_healthy
+    volumes:
+      - ./reports/zap:/zap/wrk:rw
+    command: ["zap-baseline.py", "-t", "http://staging:8000/", "-m", "1", "-r", "baseline.html", "-J", "baseline.json"]
+networks:
+  default:
+    internal: true

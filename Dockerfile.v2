@@ -1,0 +1,7 @@
+FROM securetask:v1
+
+USER root
+
+RUN python -m pip uninstall -y pip
+
+USER appuser

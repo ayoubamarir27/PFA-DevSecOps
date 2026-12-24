@@ -1,0 +1,20 @@
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+
+FROM base AS dependencies
+COPY requirements.txt requirements.linux.lock /build/
+RUN python -m pip install --no-cache-dir --no-compile --only-binary=:all: --require-hashes \
+    --prefix=/install -r /build/requirements.linux.lock -c /build/requirements.txt
+
+FROM base AS runtime
+RUN python -m pip uninstall -y pip && \
+    groupadd -g 10001 appuser && useradd -u 10001 -g appuser -M -s /usr/sbin/nologin appuser
+COPY --from=dependencies /install/ /usr/local/
+WORKDIR /app
+COPY manage.py .
+COPY securetask/ securetask/
+COPY tasks/ tasks/
+ENV HOME=/tmp
+USER 10001:10001
+EXPOSE 8000
+CMD ["gunicorn", "--bind=0.0.0.0:8000", "--workers=2", "--timeout=30", "--graceful-timeout=20", "securetask.wsgi:application"]

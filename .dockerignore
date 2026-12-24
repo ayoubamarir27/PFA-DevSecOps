@@ -1,0 +1,67 @@
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Environnement virtuel
+.venv/
+venv/
+
+# Git
+.git/
+.github/
+.gitignore
+
+# Base de donnees locale
+*.sqlite3
+*.sqlite3-*
+
+# Cache Python
+**/__pycache__/
+*.pyc
+*.pyo
+
+# Editeurs
+.vscode/
+.idea/
+
+# Logs
+*.log
+reports/
+# Local credentials, key stores and database exports
+*.env
+*.env.*
+
+.envrc
+.secrets*
+secrets/
+secrets.*
+credentials.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ppk
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.sqlite*
+*.db
+*.db-*
+*.sql
+*.sql.gz
+*.dump
+*.pgpass
+**/reports/
+*.sarif
+*.cdx.json
+**/.env*
+**/*.pem
+**/*.key
+**/*.sqlite*
+**/*.db
+**/secrets/

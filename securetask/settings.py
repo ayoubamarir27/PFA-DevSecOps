@@ -51,7 +51,10 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 ]
 
+CSRF_COOKIE_HTTPONLY = True
+
 MIDDLEWARE = [
+    'securetask.middleware.content_security_policy',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -142,3 +145,11 @@ STATIC_URL = 'static/'
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+if os.getenv("SECURETASK_STAGING") == "1":
+    if engine != 'sqlite':
+        raise ImproperlyConfigured('Staging requires SQLite')
+    WHITENOISE_ALLOW_ALL_ORIGINS = False
+    STATIC_ROOT = Path('/run/securetask/static')
+    MIDDLEWARE.insert(2, "whitenoise.middleware.WhiteNoiseMiddleware")
+    DATABASES["default"]["NAME"] = "/run/securetask/staging.sqlite3"
