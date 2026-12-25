@@ -1,0 +1,60 @@
+name: securetask-release
+services:
+  web:
+    image: ${SECURETASK_IMAGE:?A signed digest is required}
+    pull_policy: never
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    stop_grace_period: 25s
+    environment:
+      DEBUG: "False"
+      DB_ENGINE: sqlite
+      SECURETASK_PERSISTENT: "1"
+      ALLOWED_HOSTS: localhost,127.0.0.1
+      HOME: /run/securetask
+      TMPDIR: /run/securetask
+    tmpfs:
+      - /run/securetask:uid=10001,gid=10001,mode=0700
+    volumes:
+      - release_data:/var/lib/securetask
+    ports:
+      - "127.0.0.1:18081:8000"
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        key=/var/lib/securetask/django.key
+        if [ ! -e "$$key" ]; then
+          python -c 'import secrets; print(secrets.token_hex(48))' > "$$key"
+        fi
+        test -s "$$key"
+        SECRET_KEY=$$(cat "$$key")
+        export SECRET_KEY
+        python manage.py collectstatic --noinput --verbosity 0
+        if [ ! -f /var/lib/securetask/initialized ]; then
+          python manage.py migrate --noinput
+          touch /var/lib/securetask/initialized
+        fi
+        python manage.py migrate --check
+        cd /var/lib/securetask
+        if [ ! -s tls.crt ] || ! openssl x509 -checkend 86400 -noout -in tls.crt; then
+          openssl req -x509 -newkey rsa:3072 -nodes -days 90 -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1,DNS:localhost -keyout tls.key -out tls.crt
+        fi
+        cd /app
+        exec gunicorn --certfile=/var/lib/securetask/tls.crt --keyfile=/var/lib/securetask/tls.key --bind=0.0.0.0:8000 --workers=2 --timeout=30 --graceful-timeout=20 securetask.wsgi:application
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl, urllib.request as u; u.urlopen('https://127.0.0.1:8000/connexion/', context=ssl.create_default_context(cafile='/var/lib/securetask/tls.crt'), timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+      start_period: 10s
+volumes:
+  release_data:
+networks:
+  default:
+    internal: true

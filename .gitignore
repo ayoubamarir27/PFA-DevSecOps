@@ -42,3 +42,9 @@ id_ecdsa*
 reports/
 *.sarif
 *.cdx.json
+
+.venv-hooks/
+*.retry
+infra/inventory*
+.venv-checkov/
+.venv-ansible/

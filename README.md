@@ -1,6 +1,53 @@
 # PFA DevSecOps — SecureTask
 
-Projet de cinquième année CIR à l’EMSI consacré à la mise en place d’une chaîne CI/CD sécurisée. Cette étape livre l’application Django et ses tests. Le workflow existant dans `.github/workflows/CI.yml` reste inchangé. Docker et les scans seront traités séparément.
+Projet de cinquième année CIR à l’EMSI. SecureTask combine une application de tâches Django et une chaîne DevSecOps testée localement. La livraison signée reste soumise à autorisation.
+
+## Architecture et exploitation
+
+```mermaid
+flowchart TD
+  Git[PR ou push main] --> A[Gitleaks, Bandit, pip-audit et Django]
+  Git --> B[Checkov, Ansible et Compose]
+  Git --> C[Image Linux AMD64 et tests non-root]
+  C --> D[Trivy et SBOM CycloneDX]
+  C --> E[ZAP sur staging temporaire]
+  C --> F[Test HTTPS sans persistance]
+  A & B & D & E & F --> G{Lancement manuel autorisé}
+  G --> H[GHCR et signature Cosign OIDC]
+  H --> I[Vérification du digest et de l’identité]
+  I --> J[Environnement protégé et Ansible par SSH via WireGuard]
+  J --> K[VM dédiée, Compose HTTPS et retour arrière]
+  A & B & D & E & F --> L[Rapports et dashboard HTML]
+```
+
+| Usage | Isolation | Données |
+|---|---|---|
+| Développement / compose.yml | 127.0.0.1 port 8001 | PostgreSQL existant |
+| Staging / compose.zap.yml | Réseau interne sans port hôte | SQLite en mémoire temporaire |
+| Test HTTPS / infra/smoke.override.yml | Projet securetask-smoke sans port hôte | Données et certificat temporaires |
+| Livraison / infra/compose.release.yml | VM Linux dédiée, https://127.0.0.1:18081 | SQLite et clés dans un volume dédié |
+
+- [Guide DevSecOps, démonstration et rollback](DEVSECOPS.md)
+- [Historique des audits, de Trivy et de ZAP](SECURITE-IMAGE.md)
+- [Pipeline GitHub Actions](.github/workflows/CI.yml)
+
+Le job dashboard produit dashboard.html à partir des artifacts de la tentative courante. Télécharger l’artifact dashboard dans GitHub Actions. Les rapports locaux restent hors Git. Sur ce poste, ouvrir reports/validation/dashboard.html après la campagne locale.
+
+## Préparer les contrôles locaux
+
+Installer Python 3.13, Git, Gitleaks 8.30.1 et Docker Compose v2 avec prise en charge de !override. Sur Windows, exécuter dans PowerShell depuis la racine du projet.
+
+```powershell
+py -3.13 -m venv .venv-hooks
+.\.venv-hooks\Scripts\python.exe -m pip install pre-commit==4.7.0
+.\.venv-hooks\Scripts\pre-commit.exe install --install-hooks
+.\.venv-hooks\Scripts\pre-commit.exe run --all-files
+docker build --platform linux/amd64 -f Dockerfile.final -t securetask:final .
+py -3.13 scripts/image_tests.py reports/django.json
+py -3.13 scripts/compose_policy.py
+```
+
+Le serveur de développement reste réservé à la boucle locale. Utiliser le playbook pour la livraison persistante.
 
 ## Installation sous Windows
 
@@ -93,4 +140,4 @@ Le serveur attribue le propriétaire depuis la session. Un identifiant étranger
 
 Les variables du processus priment sur .env. ALLOWED_HOSTS accepte des noms séparés par des virgules sans protocole ni port. SQLite est sélectionné par défaut. Pour PostgreSQL, préparer une base et un utilisateur, puis renseigner dans .env les variables POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST et POSTGRES_PORT du modèle .env.example et définir DB_ENGINE=postgresql. Le pilote psycopg est inclus. Vérifier la cible avec `& $p manage.py migrate --plan` puis appliquer migrate. Cette commande crée le schéma et ne transfère pas les données SQLite.
 
-Conserver les secrets hors du dépôt. Une future exécution automatisée devra fournir SECRET_KEY à Django dans son environnement.
+Conserver les secrets hors du dépôt. La CI génère ses clés éphémères et le service persistant conserve sa clé dans son propre volume.
