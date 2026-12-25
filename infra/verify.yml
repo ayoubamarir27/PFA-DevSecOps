@@ -1,0 +1,27 @@
+---
+- name: Require the approved repository and a SHA-256 digest
+  ansible.builtin.assert:
+    that: target is match(image_pattern)
+- name: Verify keyless signature and exact workflow identity
+  ansible.builtin.command:
+    argv:
+      - cosign
+      - verify
+      - --certificate-identity
+      - https://github.com/ayoubamarir27/PFA-DevSecOps/.github/workflows/CI.yml@refs/heads/main
+      - --certificate-oidc-issuer
+      - https://token.actions.githubusercontent.com
+      - "{{ target }}"
+  changed_when: false
+- name: Pull the verified digest
+  ansible.builtin.command:
+    argv: [docker, pull, "{{ target }}"]
+  changed_when: false
+- name: Inspect locally resolved digests
+  ansible.builtin.command:
+    argv: [docker, image, inspect, "{{ target }}"]
+  register: inspected
+  changed_when: false
+- name: Require the exact local digest
+  ansible.builtin.assert:
+    that: target in (inspected.stdout | from_json)[0].RepoDigests

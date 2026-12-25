@@ -1,0 +1,10 @@
+# Local integration test only. No published port, named mount or registry access.
+services:
+  web:
+    restart: "no"
+    ports: !reset []
+    volumes: !reset []
+    tmpfs: !override
+      - /run/securetask:uid=10001,gid=10001,mode=0700
+      - /var/lib/securetask:uid=10001,gid=10001,mode=0700
+volumes: !reset {}

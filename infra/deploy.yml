@@ -1,0 +1,80 @@
+---
+- name: Deploy a verified SecureTask release
+  hosts: release
+  gather_facts: true
+  any_errors_fatal: true
+  vars:
+    root: "{{ ansible_facts.user_dir }}/.local/share/securetask-release"
+    image_pattern: '^ghcr[.]io/ayoubamarir27/pfa-devsecops@sha256:[a-f0-9]{64}$'
+    operation: deploy
+  tasks:
+    - name: Check deployment scope
+      ansible.builtin.assert:
+        that:
+          - operation in ['deploy', 'rollback']
+          - ansible_play_hosts_all | length == 1
+          - operation == 'rollback' or (image | default('') is match(image_pattern))
+    - name: Look for last successful deployment
+      ansible.builtin.stat:
+        path: "{{ root }}/state.json"
+      register: state_file
+    - name: Read last successful deployment
+      ansible.builtin.slurp:
+        src: "{{ root }}/state.json"
+      register: stored
+      when: state_file.stat.exists
+    - name: Read release history
+      ansible.builtin.set_fact:
+        history: "{{ (stored.content | b64decode | from_json) if state_file.stat.exists else {} }}"
+    - name: Select immutable candidate
+      ansible.builtin.set_fact:
+        candidate: "{{ history.previous | default('') if operation == 'rollback' else image }}"
+        current: "{{ history.current | default('') }}"
+    - name: Authenticate candidate before any service change
+      ansible.builtin.include_tasks: verify.yml
+      vars:
+        target: "{{ candidate }}"
+    - name: Preflight previous image for recovery
+      ansible.builtin.include_tasks: verify.yml
+      vars:
+        target: "{{ current }}"
+      when: current != '' and current != candidate
+    - name: Prepare private deployment directory
+      ansible.builtin.file:
+        path: "{{ root }}/{{ candidate[-64:] }}"
+        state: directory
+        mode: "0700"
+    - name: Store Compose specification alongside the release
+      ansible.builtin.copy:
+        src: compose.release.yml
+        dest: "{{ root }}/{{ candidate[-64:] }}/compose.yml"
+        mode: "0600"
+        force: false
+      when: operation == 'deploy'
+    - name: Roll out and record only healthy releases
+      block:
+        - name: Start candidate and test
+          ansible.builtin.include_tasks: activate.yml
+          vars:
+            target: "{{ candidate }}"
+        - name: Save current and previous references atomically
+          ansible.builtin.copy:
+            dest: "{{ root }}/state.json"
+            mode: "0600"
+            content: "{{ {'current': candidate, 'previous': current} | to_json }}"
+          when: current != candidate
+      rescue:
+        - name: Restore last working release
+          ansible.builtin.include_tasks: activate.yml
+          vars:
+            target: "{{ current }}"
+          when: current != '' and current != candidate
+        - name: Stop failed first deployment without removing data
+          ansible.builtin.command:
+            argv: [docker, compose, -p, securetask-release, -f, "{{ root }}/{{ candidate[-64:] }}/compose.yml", stop, web]
+          environment:
+            SECURETASK_IMAGE: "{{ candidate }}"
+          when: current == ''
+        - name: Preserve deployment failure in CI
+          ansible.builtin.fail:
+            msg: Candidate failed. Inspect the health checks and recovery tasks.

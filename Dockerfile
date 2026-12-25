@@ -25,6 +25,7 @@ USER appuser
 
 # Port de l'application
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3).close()"]
 
 # Demarrage du serveur de developpement
 CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]

@@ -1,0 +1,21 @@
+minimum_pre_commit_version: "4.0.0"
+repos:
+  - repo: local
+    hooks:
+      - id: prevent-sensitive-files
+        name: Reject local data and credentials
+        language: python
+        entry: python scripts/precommit.py
+        always_run: true
+        pass_filenames: false
+      - id: gitleaks
+        name: Gitleaks on staged changes
+        language: system
+        entry: gitleaks git --pre-commit --staged --redact=100 --no-banner
+        pass_filenames: false
+      - id: gate-tests
+        name: Trivy and ZAP policy tests
+        language: python
+        entry: python -m unittest test_quality_gate test_zap_gate
+        pass_filenames: false
+        always_run: true

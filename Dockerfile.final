@@ -8,7 +8,8 @@ RUN python -m pip install --no-cache-dir --no-compile --only-binary=:all: --requ
 
 FROM base AS runtime
 RUN python -m pip uninstall -y pip && \
-    groupadd -g 10001 appuser && useradd -u 10001 -g appuser -M -s /usr/sbin/nologin appuser
+    groupadd -g 10001 appuser && useradd -u 10001 -g appuser -M -s /usr/sbin/nologin appuser && \
+    install -d -o 10001 -g 10001 -m 0700 /var/lib/securetask
 COPY --from=dependencies /install/ /usr/local/
 WORKDIR /app
 COPY manage.py .
@@ -17,4 +18,5 @@ COPY tasks/ tasks/
 ENV HOME=/tmp
 USER 10001:10001
 EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3).close()"]
 CMD ["gunicorn", "--bind=0.0.0.0:8000", "--workers=2", "--timeout=30", "--graceful-timeout=20", "securetask.wsgi:application"]

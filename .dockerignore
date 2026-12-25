@@ -65,3 +65,9 @@ id_ecdsa*
 **/*.sqlite*
 **/*.db
 **/secrets/
+
+.venv-hooks/
+infra/inventory*
+*.retry
+.venv-checkov/
+.venv-ansible/

@@ -1,0 +1,31 @@
+---
+- name: Start only the selected Compose project
+  ansible.builtin.command:
+    argv: [docker, compose, -p, securetask-release, -f, "{{ root }}/{{ target[-64:] }}/compose.yml", up, -d, --no-build, --pull, never, --wait, --wait-timeout, "90"]
+  environment:
+    SECURETASK_IMAGE: "{{ target }}"
+  register: started
+  changed_when: "'Started' in started.stderr or 'Recreated' in started.stderr"
+- name: Retrieve the public certificate from the verified container
+  ansible.builtin.command:
+    argv: [docker, compose, -p, securetask-release, -f, "{{ root }}/{{ target[-64:] }}/compose.yml", cp, "web:/var/lib/securetask/tls.crt", "{{ root }}/tls.crt"]
+  environment:
+    SECURETASK_IMAGE: "{{ target }}"
+  changed_when: false
+- name: Verify login and static files on target loopback
+  ansible.builtin.uri:
+    url: "https://127.0.0.1:18081/{{ item }}"
+    follow_redirects: none
+    status_code: 200
+    use_proxy: false
+    ca_path: "{{ root }}/tls.crt"
+    validate_certs: true
+    timeout: 5
+  loop:
+    - connexion/
+    - static/tasks/app.js
+    - static/tasks/style.css
+  register: probe
+  until: probe.status | default(0) == 200
+  retries: 5
+  delay: 2

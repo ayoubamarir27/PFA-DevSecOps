@@ -1,3 +1,5 @@
+> Historique des campagnes du 24 décembre. Le [guide de livraison](DEVSECOPS.md) décrit la CI actuelle, les permissions, le dashboard et le déploiement.
+
 # SecureTask — contrôle de l’image du 24 décembre 2026
 
 ## Choix et périmètre
@@ -165,16 +167,3 @@ python quality_gate.py reports/ci/trivy.json
 | securetask-zap | baseline.html, baseline.json, zap-exit.txt, zap-gate.txt | 30 jours |
 
 Les trois étapes upload-artifact utilisent always() et une liste explicite de fichiers. Les rapports déjà produits restent éligibles après échec. Une étape interrompue avant génération ne peut pas fournir ses rapports. Gitleaks gère séparément son SARIF expurgé en cas de détection. L’archive tested-image est réservée à la publication manuelle. Un échec des jobs tests ou container bloque sign. verify dépend de sign. Ces conditions et permissions ont été relues dans le YAML. La conservation effective, la signature et la vérification par digest nécessitent GitHub Actions.
-
-### Intégration manuelle
-
-Sur main avec origin, vérifier la sélection avant tout commit. Seul le modèle .env.example est suivi, avec valeurs sensibles vides. Les rapports, bases locales et clés restent exclus. Les commandes suivantes ne déclenchent aucune signature automatique.
-
-```powershell
-git status --short
-git add -- .github/workflows/CI.yml .gitignore .dockerignore Dockerfile Dockerfile.v2 Dockerfile.final compose.yml compose.zap.yml requirements.txt requirements.linux.lock securetask/settings.py securetask/middleware.py tasks/test_browser_policy.py quality_gate.py test_quality_gate.py zap_gate.py test_zap_gate.py SECURITE-IMAGE.md
-git diff --cached --check
-git diff --cached --name-status
-git commit -m "Finalise la CI SecureTask et les controles Trivy, ZAP et Cosign"
-git push origin main
-```

@@ -146,10 +146,20 @@ STATIC_URL = 'static/'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-if os.getenv("SECURETASK_STAGING") == "1":
+persistent = os.getenv("SECURETASK_PERSISTENT") == "1"
+staging = os.getenv("SECURETASK_STAGING") == "1"
+if persistent and staging:
+    raise ImproperlyConfigured("Choose one deployment mode")
+if persistent or staging:
     if engine != 'sqlite':
-        raise ImproperlyConfigured('Staging requires SQLite')
+        raise ImproperlyConfigured('Isolated deployments require SQLite')
     WHITENOISE_ALLOW_ALL_ORIGINS = False
     STATIC_ROOT = Path('/run/securetask/static')
     MIDDLEWARE.insert(2, "whitenoise.middleware.WhiteNoiseMiddleware")
-    DATABASES["default"]["NAME"] = "/run/securetask/staging.sqlite3"
+    DATABASES["default"]["NAME"] = ("/var/lib/securetask/tasks.sqlite3" if persistent
+                                    else "/run/securetask/staging.sqlite3")
+
+if persistent:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = True
